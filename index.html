@@ -337,6 +337,39 @@
   .rp-date { color: var(--accent); font-size: 12.5px; font-weight: 600; letter-spacing: .02em; }
   #rpBox h2 { margin: 2px 0 14px; }
   #rpBox .summary-stats { margin: 0 0 20px; }
+
+  /* ---------- Game switch (Times tables / Bit addition) ---------- */
+  body { height: auto; min-height: 100%; }
+  .game-switch {
+    display: flex; gap: 4px; width: fit-content; margin: 0 0 22px; padding: 4px;
+    background: var(--bg-deep); border: 1px solid var(--panel-line); border-radius: 100px;
+    position: relative; z-index: 1;
+  }
+  .game-switch button {
+    background: none; color: var(--muted); font-weight: 600; font-size: 13px;
+    padding: 7px 14px; border-radius: 100px; transition: background 120ms ease, color 120ms ease;
+  }
+  .game-switch button:hover { color: var(--ink); }
+  .game-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .game-switch button:focus-visible { outline: 2px solid var(--ink); }
+  .stage.bits-busy .notes-link { display: none; }   /* hide Notes/Reports while a bit round is running */
+
+  /* ---------- Bit addition game ---------- */
+  .bit-chips { display: flex; gap: 6px; margin: 2px 0 14px; }
+  .bit-chip {
+    flex: 1; text-align: center; font-family: var(--font-display); font-weight: 600; font-size: 13px;
+    padding: 7px 0; border-radius: 9px; background: var(--bg-deep); border: 1px solid var(--panel-line);
+    color: var(--muted); opacity: 0.55; transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+  .bit-chip.on { opacity: 1; color: var(--accent); border-color: var(--accent); }
+  .mode-row { display: flex; gap: 8px; }
+  .equation.long { font-size: clamp(28px, 7.5vw, 36px); line-height: 1.3; }
+  .equation.xlong { font-size: clamp(22px, 6vw, 28px); line-height: 1.4; }
+  .equation .term { display: inline-block; }
+  .equation.long .op, .equation.xlong .op { margin: 0 7px; }
+  .wrong-bin { color: var(--muted); font-size: 12px; font-weight: 500; margin-left: 8px; letter-spacing: 0.06em; }
+  .start-note { color: var(--bad); font-size: 13px; min-height: 18px; margin: -12px 0 12px; }
+  .game-switch + h1 { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -350,7 +383,7 @@
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
     <span>Reports<small>Saved rounds and wrong answers</small></span>
   </a>
-  <div class="card">
+  <div class="card" id="tablesCard">
 
     <!-- PAUSE OVERLAY (covers the question so it can't be seen while paused) -->
     <div class="pause-overlay" id="pauseOverlay" role="dialog" aria-label="Game paused">
@@ -362,6 +395,10 @@
 
     <!-- START SCREEN -->
     <div class="start-view" id="startView">
+      <div class="game-switch" role="group" aria-label="Choose a game">
+        <button type="button" data-game="tables" aria-pressed="true">Times tables</button>
+        <button type="button" data-game="bits" aria-pressed="false">Bit addition</button>
+      </div>
       <h1>Times tables,<br><span class="range">your range</span></h1>
       <p class="lede">Random questions, no repeats until every combination in range has come up. Five seconds per answer.</p>
 
@@ -516,6 +553,137 @@
       <button class="btn-primary" id="playAgainBtn">Play again</button>
     </div>
 
+  </div>
+
+  <!-- ===== BIT ADDITION GAME (sits next to the times tables card; the switch at the top of each start screen toggles them) ===== -->
+  <div class="card" id="bitsCard" hidden>
+
+    <div class="pause-overlay" id="bPauseOverlay" role="dialog" aria-label="Game paused">
+      <h2>Paused</h2>
+      <p>The timer is stopped and the question is hidden. Take your time.</p>
+      <button type="button" class="btn-primary" id="bResumeBtn">Resume</button>
+      <div class="end-row"><button type="button" class="link-btn" id="bPauseEndBtn">End game</button></div>
+    </div>
+
+    <!-- START -->
+    <div class="start-view" id="bStartView">
+      <div class="game-switch" role="group" aria-label="Choose a game">
+        <button type="button" data-game="tables" aria-pressed="false">Times tables</button>
+        <button type="button" data-game="bits" aria-pressed="true">Bit addition</button>
+      </div>
+      <h1>Bit addition,<br><span class="range">every combo</span></h1>
+      <p class="lede">Add the place values of a byte: 1, 2, 4, 8, 16, 32, 64, 128. Random questions, no repeats until every combination has come up.</p>
+
+      <div class="stat-row tight">
+        <div class="stat-box"><div class="stat-label">High score</div><div class="stat-value" id="bHighScore">0</div></div>
+        <div class="stat-box"><div class="stat-label">Best streak</div><div class="stat-value" id="bHighStreak">0</div></div>
+        <div class="stat-box"><div class="stat-label">Best correct</div><div class="stat-value" id="bHighCorrect">0</div></div>
+      </div>
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="stat-label">Avg of top 5 scores</div>
+          <div class="stat-value" id="bAvgTop">&ndash;</div>
+          <div class="stat-sub" id="bAvgTopSub">&nbsp;</div>
+        </div>
+      </div>
+
+      <div class="slider-section">
+        <div class="slider-heading">
+          <span class="label">Bit range</span>
+          <span class="value"><span class="accent-num" id="bRangeMinLabel">1</span> – <span class="accent-num" id="bRangeMaxLabel">128</span></span>
+        </div>
+        <div class="bit-chips" id="bChips" aria-hidden="true"></div>
+        <div class="range-slider">
+          <div class="range-track"></div>
+          <div class="range-track-fill" id="bTrackFill"></div>
+          <input type="range" id="bMinRange" min="0" max="7" step="1" value="0" aria-label="Lowest bit value">
+          <input type="range" id="bMaxRange" min="0" max="7" step="1" value="7" aria-label="Highest bit value">
+        </div>
+        <div class="tick-row"><span>1</span><span>128</span></div>
+        <div class="question-count" id="bQuestionCount"></div>
+      </div>
+
+      <div class="difficulty-section">
+        <span class="label">Combinations</span>
+        <div class="mode-row" id="bModeRow">
+          <button type="button" class="difficulty-btn active" data-mode="pairs"><span class="diff-name">Pairs</span><span class="diff-time">2 bits</span></button>
+          <button type="button" class="difficulty-btn" data-mode="triples"><span class="diff-name">Triples</span><span class="diff-time">3 bits</span></button>
+          <button type="button" class="difficulty-btn" data-mode="combos"><span class="diff-name">All combos</span><span class="diff-time">2+ bits</span></button>
+        </div>
+      </div>
+
+      <div class="difficulty-section">
+        <span class="label">Difficulty</span>
+        <div class="difficulty-row" id="bDifficultyRow">
+          <button type="button" class="difficulty-btn" data-seconds="15"><span class="diff-name">Easy</span><span class="diff-time">15s</span></button>
+          <button type="button" class="difficulty-btn active" data-seconds="10"><span class="diff-name">Medium</span><span class="diff-time">10s</span></button>
+          <button type="button" class="difficulty-btn" data-seconds="5"><span class="diff-name">Hard</span><span class="diff-time">5s</span></button>
+        </div>
+      </div>
+
+      <div class="start-note" id="bStartNote" role="status"></div>
+      <button class="btn-primary" id="bStartBtn">Start</button>
+    </div>
+
+    <!-- GAME -->
+    <div class="game-view" id="bGameView">
+      <div class="top-bar">
+        <div class="metric"><div class="metric-label">Score</div><div class="metric-value" id="bScore">0</div></div>
+        <button type="button" class="pause-btn" id="bPauseBtn" title="Pause (Esc)">Pause</button>
+        <div class="metric right"><div class="metric-label">High score</div><div class="metric-value" id="bLiveHigh">0</div></div>
+      </div>
+      <div class="timer-track"><div class="timer-fill" id="bTimerFill"></div></div>
+      <div class="streak-line" id="bStreakLine">&nbsp;</div>
+      <div class="equation" id="bEquation">64<span class="op">+</span>16</div>
+      <form class="answer-form" id="bAnswerForm" autocomplete="off">
+        <input type="number" id="bAnswerInput" inputmode="numeric" placeholder="?" aria-label="Your answer" required>
+        <button type="submit" class="btn-check" id="bCheckBtn">Check</button>
+      </form>
+      <div class="feedback" id="bFeedback">&nbsp;</div>
+      <div class="end-row"><button class="link-btn" id="bEndBtn">End game</button></div>
+    </div>
+
+    <!-- SUMMARY -->
+    <div class="summary-view" id="bSummaryView">
+      <h2 id="bSummaryHeading">Game over</h2>
+      <p class="summary-sub" id="bSummarySub">You ended the round early.</p>
+      <div class="badge-row">
+        <div id="bNewBest" style="display:none;" class="new-best">New high score</div>
+        <div id="bNewBestTime" style="display:none;" class="new-best">New best time</div>
+      </div>
+      <div class="summary-stats">
+        <div class="stat-box"><div class="stat-label">Final score</div><div class="stat-value" id="bFinalScore">0</div></div>
+        <div class="stat-box"><div class="stat-label">Correct</div><div class="stat-value" id="bFinalCorrect">0</div></div>
+        <div class="stat-box"><div class="stat-label">Incorrect</div><div class="stat-value" id="bFinalIncorrect">0</div></div>
+        <div class="stat-box"><div class="stat-label">Best streak</div><div class="stat-value" id="bFinalStreak">0</div></div>
+        <div class="stat-box"><div class="stat-label">Time taken</div><div class="stat-value" id="bFinalTime">&ndash;</div></div>
+        <div class="stat-box">
+          <div class="stat-label">Best time</div><div class="stat-value" id="bFinalBestTime">&ndash;</div>
+          <div class="stat-sub" id="bFinalBestTimeSub">&nbsp;</div>
+        </div>
+        <div class="stat-box wide">
+          <div class="stat-label">Avg of top 5 scores</div><div class="stat-value" id="bFinalAvgTop">&ndash;</div>
+          <div class="stat-sub" id="bFinalAvgTopSub">&nbsp;</div>
+        </div>
+        <div class="stat-box wide">
+          <div class="stat-label">Avg of top 5 times</div><div class="stat-value" id="bFinalAvgTime">&ndash;</div>
+          <div class="stat-sub" id="bFinalAvgTimeSub">&nbsp;</div>
+        </div>
+      </div>
+      <div class="wrong-box">
+        <h3 class="wrong-head">Wrong answers <span id="bWrongCount">0</span></h3>
+        <p class="wrong-empty" id="bWrongEmpty" hidden></p>
+        <ul class="wrong-list" id="bWrongList"></ul>
+      </div>
+      <div class="save-box" id="bSaveBox" hidden>
+        <div class="save-row">
+          <button type="button" class="btn-primary" id="bSaveReportBtn">Save report</button>
+          <button type="button" class="btn-ghost" id="bSkipReportBtn">Don't save</button>
+        </div>
+        <p class="save-msg" id="bSaveMsg" role="status"></p>
+      </div>
+      <button class="btn-primary" id="bPlayAgainBtn">Play again</button>
+    </div>
   </div>
 </div>
 
@@ -1089,7 +1257,15 @@
     const frag = document.createDocumentFragment();
     list.forEach(function (w) {
       const li = document.createElement("li"); li.className = "wrong-item";
-      const q = document.createElement("span"); q.className = "wrong-q"; q.textContent = w.a + " \u00D7 " + w.b + " = " + w.answer;
+      const q = document.createElement("span"); q.className = "wrong-q";
+      if (Array.isArray(w.terms)) {
+        q.textContent = w.terms.join(" + ") + " = " + w.answer;
+        const bin = document.createElement("span"); bin.className = "wrong-bin";
+        let b = w.answer.toString(2); b = b.padStart(Math.max(8, Math.ceil(b.length / 4) * 4), "0").replace(/(\d{4})(?=\d)/g, "$1 ");
+        bin.textContent = b; q.appendChild(bin);
+      } else {
+        q.textContent = w.a + " \u00D7 " + w.b + " = " + w.answer;
+      }
       const g = document.createElement("span"); g.className = "wrong-given";
       g.textContent = w.given === null ? "Time's up" : "You answered " + w.given;
       li.appendChild(q); li.appendChild(g); frag.appendChild(li);
@@ -1168,16 +1344,396 @@
 })();
 </script>
 
+<!-- ===== Bit addition game =====
+     Questions are sums of bit place values (1, 2, 4 ... 128) inside the chosen range.
+       Pairs      every ordered pair, doubles included (e.g. 64 + 16, 8 + 8)      -> n x n questions
+       Triples    every set of 3 different bits                                    -> C(n,3) questions
+       All combos every set of 2 or more different bits                            -> 2^n - n - 1 questions
+     Stats are kept per combination type; best times per type + range.
+     Storage: localStorage "bitAddStats_v1" (one JSON blob), synced to the cloud as the field "bitStats". -->
+<script>
+(function () {
+  "use strict";
+
+  const BITS = [1, 2, 4, 8, 16, 32, 64, 128];
+  const KEY = "bitAddStats_v1";
+  const MODES = { pairs: "Pairs", triples: "Triples", combos: "All combos" };
+  const TOP_N = 5, CORRECT_POINTS = 10, INCORRECT_POINTS = -4;
+
+  const $ = function (id) { return document.getElementById(id); };
+  const stage = document.querySelector(".stage");
+  const tablesCard = $("tablesCard"), bitsCard = $("bitsCard");
+
+  /* ---------- switching between the two games ---------- */
+  const GAME_KEY = "activeGame_v1";
+  function setGame(g) {
+    const bits = g === "bits";
+    tablesCard.hidden = bits;
+    bitsCard.hidden = !bits;
+    document.querySelectorAll(".game-switch button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.game === g));
+    });
+    try { localStorage.setItem(GAME_KEY, g); } catch (e) { /* unavailable */ }
+    syncBusy();
+  }
+  document.querySelectorAll(".game-switch button").forEach(function (b) {
+    b.addEventListener("click", function () { setGame(b.dataset.game); });
+  });
+
+  /* ---------- storage ---------- */
+  function int(v) { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : 0; }
+  function cleanScores(v) {
+    return (Array.isArray(v) ? v : []).filter(function (e) { return e && Number.isFinite(e.s) && e.s > 0; })
+      .map(function (e) { return { s: e.s, t: Number.isFinite(e.t) ? e.t : 0 }; });
+  }
+  function validTime(e) { return e && Number.isFinite(e.incorrect) && Number.isFinite(e.ms) && e.ms > 0; }
+  function loadStats() {
+    let o = {};
+    try { o = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { o = {}; }
+    if (typeof o !== "object" || Array.isArray(o)) o = {};
+    const s = { modes: {}, times: {}, topTimes: {} };
+    Object.keys(MODES).forEach(function (m) {
+      const x = (o.modes && o.modes[m]) || {};
+      s.modes[m] = { highScore: int(x.highScore), bestStreak: int(x.bestStreak), bestCorrect: int(x.bestCorrect), topScores: cleanScores(x.topScores) };
+    });
+    if (o.times && typeof o.times === "object" && !Array.isArray(o.times)) {
+      Object.keys(o.times).forEach(function (k) { if (validTime(o.times[k])) s.times[k] = { incorrect: o.times[k].incorrect, ms: o.times[k].ms }; });
+    }
+    if (o.topTimes && typeof o.topTimes === "object" && !Array.isArray(o.topTimes)) {
+      Object.keys(o.topTimes).forEach(function (k) {
+        const l = Array.isArray(o.topTimes[k]) ? o.topTimes[k].filter(validTime) : [];
+        if (l.length) s.topTimes[k] = l;
+      });
+    }
+    return s;
+  }
+  let stats = loadStats();
+  function saveStats() {
+    try { localStorage.setItem(KEY, JSON.stringify(stats)); } catch (e) { /* unavailable */ }
+    if (window.cloudSave) window.cloudSave();
+  }
+
+  function sortScores(l) { return l.slice().sort(function (a, b) { return b.s - a.s; }); }
+  function sortTimes(l) { return l.slice().sort(function (a, b) { return (a.incorrect - b.incorrect) || (a.ms - b.ms); }); }
+  function formatTime(ms) {
+    if (!ms || ms <= 0) return "\u2013";
+    const total = ms / 1000;
+    if (total < 60) return total.toFixed(1) + "s";
+    const m = Math.floor(total / 60), sec = total - m * 60;
+    return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(1);
+  }
+  function renderTopAvg(list, valueEl, subEl) {
+    if (!list.length) { valueEl.textContent = "\u2013"; subEl.textContent = "play a game to start"; return; }
+    let total = 0; list.forEach(function (e) { total += e.s; });
+    const avg = total / list.length;
+    valueEl.textContent = Number.isInteger(avg) ? String(avg) : avg.toFixed(1);
+    subEl.textContent = list.length === TOP_N ? "average of your top 5" : "your top " + list.length + " so far (needs 5)";
+  }
+  function renderTopTimeAvg(list, valueEl, subEl) {
+    if (list.length < TOP_N) { valueEl.textContent = "\u2013"; subEl.textContent = list.length + " of " + TOP_N + " rounds played"; return; }
+    let ms = 0, inc = 0; list.forEach(function (e) { ms += e.ms; inc += e.incorrect; });
+    valueEl.textContent = formatTime(ms / list.length);
+    const a = inc / list.length;
+    subEl.textContent = "avg " + (Number.isInteger(a) ? String(a) : a.toFixed(1)) + " incorrect";
+  }
+
+  /* ---------- helpers ---------- */
+  function toBin(n) {   // 80 -> "0101 0000"
+    let s = n.toString(2);
+    s = s.padStart(Math.max(8, Math.ceil(s.length / 4) * 4), "0");
+    return s.replace(/(\d{4})(?=\d)/g, "$1 ");
+  }
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+    return arr;
+  }
+  function sum(terms) { return terms.reduce(function (a, b) { return a + b; }, 0); }
+  function countFor(mode, n) {
+    if (mode === "pairs") return n * n;
+    if (mode === "triples") return n >= 3 ? (n * (n - 1) * (n - 2)) / 6 : 0;
+    return Math.pow(2, n) - n - 1;
+  }
+  function buildQueue(mode, lo, hi) {
+    const bits = BITS.slice(lo, hi + 1), n = bits.length, list = [];
+    if (mode === "pairs") {
+      bits.forEach(function (x) { bits.forEach(function (y) { list.push([x, y]); }); });
+    } else if (mode === "triples") {
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) list.push(shuffle([bits[i], bits[j], bits[k]]));
+    } else {
+      for (let m = 1; m < (1 << n); m++) {
+        const t = [];
+        for (let i = 0; i < n; i++) if (m & (1 << i)) t.push(bits[i]);
+        if (t.length >= 2) list.push(shuffle(t));
+      }
+    }
+    return shuffle(list);
+  }
+
+  /* ---------- elements ---------- */
+  const startView = $("bStartView"), gameView = $("bGameView"), summaryView = $("bSummaryView");
+  const minRange = $("bMinRange"), maxRange = $("bMaxRange");
+  const startBtn = $("bStartBtn"), startNote = $("bStartNote");
+  const equation = $("bEquation"), answerInput = $("bAnswerInput"), answerForm = $("bAnswerForm");
+  const feedback = $("bFeedback"), checkBtn = $("bCheckBtn"), timerFill = $("bTimerFill");
+  const pauseOverlay = $("bPauseOverlay"), resumeBtn = $("bResumeBtn");
+
+  let seconds = 10, mode = "pairs";
+  let score = 0, correctCount = 0, incorrectCount = 0, streak = 0, sessionBestStreak = 0;
+  let totalAnswerMs = 0, questionStart = 0, activeKey = "", activeMode = "pairs";
+  let current = [], awaitingNext = false, advanceTimer = null, countdownInterval = null, timeLeft = 10;
+  let paused = false, pausedAt = 0, advanceDue = 0, pendingAdvanceMs = 0;
+  let queue = [], queueIndex = 0, wrong = [];
+
+  function syncBusy() {   // hide the Notes / Reports links while a bit round is running
+    stage.classList.toggle("bits-busy", !bitsCard.hidden && startView.classList.contains("hidden"));
+  }
+
+  /* ---------- start screen ---------- */
+  function range() {
+    let lo = parseInt(minRange.value, 10), hi = parseInt(maxRange.value, 10);
+    if (lo > hi) { lo = hi; minRange.value = lo; }
+    return { lo: lo, hi: hi, n: hi - lo + 1 };
+  }
+  function refreshStartStats() {
+    const m = stats.modes[mode];
+    $("bHighScore").textContent = m.highScore;
+    $("bHighStreak").textContent = m.bestStreak;
+    $("bHighCorrect").textContent = m.bestCorrect;
+    renderTopAvg(sortScores(m.topScores).slice(0, TOP_N), $("bAvgTop"), $("bAvgTopSub"));
+  }
+  function updateUI() {
+    const r = range();
+    $("bRangeMinLabel").textContent = BITS[r.lo];
+    $("bRangeMaxLabel").textContent = BITS[r.hi];
+    const left = (r.lo / 7) * 100, right = (r.hi / 7) * 100;
+    $("bTrackFill").style.left = left + "%";
+    $("bTrackFill").style.width = (right - left) + "%";
+    Array.prototype.forEach.call($("bChips").children, function (c, i) { c.classList.toggle("on", i >= r.lo && i <= r.hi); });
+
+    const total = countFor(mode, r.n);
+    if (total === 0) {
+      $("bQuestionCount").innerHTML = "<b>0</b> questions in this round";
+      startNote.textContent = "Triples need at least 3 bits. Widen the range.";
+      startBtn.disabled = true;
+    } else {
+      $("bQuestionCount").innerHTML = "<b>" + total + "</b> question" + (total === 1 ? "" : "s") + " in this round";
+      startNote.textContent = "";
+      startBtn.disabled = false;
+    }
+  }
+  (function buildChips() {   // 1 ... 128, left to right, matching the slider below
+    const frag = document.createDocumentFragment();
+    BITS.forEach(function (v) { const c = document.createElement("span"); c.className = "bit-chip"; c.textContent = v; frag.appendChild(c); });
+    $("bChips").appendChild(frag);
+  })();
+
+  minRange.addEventListener("input", updateUI);
+  maxRange.addEventListener("input", updateUI);
+  $("bModeRow").addEventListener("click", function (e) {
+    const b = e.target.closest(".difficulty-btn"); if (!b) return;
+    $("bModeRow").querySelectorAll(".difficulty-btn").forEach(function (x) { x.classList.remove("active"); });
+    b.classList.add("active"); mode = b.dataset.mode;
+    refreshStartStats(); updateUI();
+  });
+  $("bDifficultyRow").addEventListener("click", function (e) {
+    const b = e.target.closest(".difficulty-btn"); if (!b) return;
+    $("bDifficultyRow").querySelectorAll(".difficulty-btn").forEach(function (x) { x.classList.remove("active"); });
+    b.classList.add("active"); seconds = parseInt(b.dataset.seconds, 10);
+  });
+
+  /* ---------- timer ---------- */
+  function stopCountdown() { if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; } }
+  function runCountdown() {
+    stopCountdown();
+    countdownInterval = setInterval(function () {
+      timeLeft -= 0.1;
+      timerFill.style.width = Math.max(0, (timeLeft / seconds) * 100) + "%";
+      if (timeLeft <= seconds * 0.3) timerFill.classList.add("urgent");
+      if (timeLeft <= 0) { stopCountdown(); if (!awaitingNext) finishAnswer(false, null); }
+    }, 100);
+  }
+  function startCountdown() {
+    stopCountdown();
+    timeLeft = seconds; questionStart = performance.now();
+    timerFill.style.width = "100%"; timerFill.classList.remove("urgent");
+    runCountdown();
+  }
+
+  /* ---------- round ---------- */
+  function updateStreakLine() { $("bStreakLine").innerHTML = streak >= 2 ? "Streak: <b>" + streak + "</b> in a row" : "\u00A0"; }
+
+  function newQuestion() {
+    if (queueIndex >= queue.length) { endGame(true); return; }
+    current = queue[queueIndex++];
+    equation.className = "equation" + (current.length >= 6 ? " xlong" : current.length >= 4 ? " long" : "");
+    equation.innerHTML = current.map(function (t) { return '<span class="term">' + t + "</span>"; }).join('<span class="op">+</span>');
+    answerInput.value = "";
+    feedback.textContent = "\u00A0"; feedback.className = "feedback";
+    checkBtn.disabled = false; answerInput.disabled = false; awaitingNext = false;
+    answerInput.focus();
+    startCountdown();
+  }
+
+  function startGame() {
+    const r = range();
+    activeMode = mode;
+    queue = buildQueue(mode, r.lo, r.hi);
+    if (!queue.length) return;
+    queueIndex = 0;
+    score = 0; correctCount = 0; incorrectCount = 0; streak = 0; sessionBestStreak = 0; totalAnswerMs = 0; wrong = [];
+    activeKey = mode + "|" + r.lo + "-" + r.hi;
+    paused = false; pauseOverlay.classList.remove("show");
+    $("bScore").textContent = "0";
+    $("bLiveHigh").textContent = stats.modes[mode].highScore;
+    updateStreakLine();
+    startView.classList.add("hidden"); summaryView.classList.remove("active"); gameView.classList.add("active");
+    syncBusy();
+    newQuestion();
+  }
+
+  function finishAnswer(isCorrect, given) {
+    const limitMs = seconds * 1000;
+    totalAnswerMs += given === null ? limitMs : Math.min(limitMs, performance.now() - questionStart);
+    stopCountdown();
+    awaitingNext = true; checkBtn.disabled = true; answerInput.disabled = true;
+    const answer = sum(current);
+
+    if (isCorrect) {
+      score += CORRECT_POINTS; correctCount++; streak++;
+      if (streak > sessionBestStreak) sessionBestStreak = streak;
+      feedback.textContent = "Correct \u2014 +" + CORRECT_POINTS + " \u00B7 " + toBin(answer);
+      feedback.className = "feedback correct";
+    } else {
+      score = Math.max(0, score + INCORRECT_POINTS); incorrectCount++; streak = 0;
+      wrong.push({ terms: current.slice(), answer: answer, given: given });
+      feedback.textContent = (given === null ? "Time's up" : "Not quite") + " \u2014 it's " + answer + " (" + toBin(answer) + ") (" + INCORRECT_POINTS + ")";
+      feedback.className = "feedback incorrect";
+    }
+    $("bScore").textContent = score;
+    if (score > stats.modes[activeMode].highScore) $("bLiveHigh").textContent = score;
+    updateStreakLine();
+
+    const delay = isCorrect ? 700 : 1600;
+    advanceDue = performance.now() + delay;
+    advanceTimer = setTimeout(newQuestion, delay);
+  }
+
+  answerForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (awaitingNext || paused || answerInput.value === "") return;
+    const given = parseInt(answerInput.value, 10);
+    finishAnswer(given === sum(current), given);
+  });
+
+  function endGame(completed) {
+    paused = false; pauseOverlay.classList.remove("show");
+    if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; }
+    stopCountdown();
+    gameView.classList.remove("active"); summaryView.classList.add("active");
+    syncBusy();
+
+    const ms = stats.modes[activeMode];
+    let topAfter = sortScores(ms.topScores).slice(0, TOP_N);
+    if (score > 0) { topAfter = sortScores(topAfter.concat([{ s: score, t: Date.now() }])).slice(0, TOP_N); ms.topScores = topAfter; }
+    let isNewBest = false;
+    if (score > ms.highScore) { ms.highScore = score; isNewBest = true; }
+    if (sessionBestStreak > ms.bestStreak) ms.bestStreak = sessionBestStreak;
+    if (correctCount > ms.bestCorrect) ms.bestCorrect = correctCount;
+
+    const elapsedMs = completed ? Math.round(totalAnswerMs) : 0;
+    let topTimesAfter = (stats.topTimes[activeKey] || []).slice();
+    if (!topTimesAfter.length && stats.times[activeKey]) topTimesAfter = [{ incorrect: stats.times[activeKey].incorrect, ms: stats.times[activeKey].ms, t: 0 }];
+    topTimesAfter = sortTimes(topTimesAfter).slice(0, TOP_N);
+    if (completed && elapsedMs > 0) {
+      topTimesAfter = sortTimes(topTimesAfter.concat([{ incorrect: incorrectCount, ms: elapsedMs, t: Date.now() }])).slice(0, TOP_N);
+      stats.topTimes[activeKey] = topTimesAfter;
+    }
+    const prior = stats.times[activeKey];
+    let isNewBestTime = false;
+    if (completed && elapsedMs > 0 && (!prior || incorrectCount < prior.incorrect || (incorrectCount === prior.incorrect && elapsedMs < prior.ms))) {
+      stats.times[activeKey] = { incorrect: incorrectCount, ms: elapsedMs }; isNewBestTime = true;
+    }
+    saveStats();
+    const best = stats.times[activeKey];
+
+    $("bSummaryHeading").textContent = completed ? "Round complete" : "Game over";
+    $("bSummarySub").textContent = completed ? "You've worked through every combination in this range." : "You ended the round early.";
+    $("bFinalScore").textContent = score; $("bFinalCorrect").textContent = correctCount;
+    $("bFinalIncorrect").textContent = incorrectCount; $("bFinalStreak").textContent = sessionBestStreak;
+    $("bNewBest").style.display = isNewBest ? "inline-block" : "none";
+    $("bNewBestTime").style.display = isNewBestTime ? "inline-block" : "none";
+    renderTopAvg(topAfter, $("bFinalAvgTop"), $("bFinalAvgTopSub"));
+    $("bFinalTime").textContent = completed ? formatTime(elapsedMs) : "\u2013";
+    if (best) { $("bFinalBestTime").textContent = formatTime(best.ms); $("bFinalBestTimeSub").textContent = best.incorrect + " incorrect"; }
+    else { $("bFinalBestTime").textContent = "\u2013"; $("bFinalBestTimeSub").innerHTML = "&nbsp;"; }
+    renderTopTimeAvg(topTimesAfter, $("bFinalAvgTime"), $("bFinalAvgTimeSub"));
+
+    const answered = correctCount + incorrectCount;
+    $("bWrongCount").textContent = wrong.length;
+    const we = $("bWrongEmpty");
+    we.textContent = answered ? "No wrong answers. Clean round!" : "No questions were answered.";
+    we.hidden = wrong.length > 0;
+    window.timesTablesGame.renderWrongList($("bWrongList"), wrong);
+
+    const r = activeKey.split("|")[1];
+    window.dispatchEvent(new CustomEvent("bitgame:roundended", { detail: {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+      game: "bits", mode: activeMode, range: r, seconds: seconds, completed: !!completed,
+      score: score, correct: correctCount, incorrect: incorrectCount,
+      totalQuestions: queue.length, timeMs: completed ? elapsedMs : 0, wrong: wrong.slice()
+    } }));
+    refreshStartStats();
+  }
+
+  /* ---------- pause ---------- */
+  function active() { return gameView.classList.contains("active"); }
+  function pauseGame() {
+    if (paused || !active()) return;
+    paused = true; pausedAt = performance.now(); stopCountdown();
+    if (advanceTimer) { clearTimeout(advanceTimer); advanceTimer = null; pendingAdvanceMs = Math.max(0, advanceDue - pausedAt); }
+    answerInput.blur(); pauseOverlay.classList.add("show"); resumeBtn.focus();
+  }
+  function resumeGame() {
+    if (!paused) return;
+    paused = false;
+    const now = performance.now();
+    pauseOverlay.classList.remove("show");
+    if (awaitingNext) { advanceDue = now + pendingAdvanceMs; advanceTimer = setTimeout(newQuestion, pendingAdvanceMs); }
+    else { questionStart += now - pausedAt; runCountdown(); answerInput.focus(); }
+  }
+  $("bPauseBtn").addEventListener("click", pauseGame);
+  resumeBtn.addEventListener("click", resumeGame);
+  $("bPauseEndBtn").addEventListener("click", function () { endGame(false); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && active()) { e.preventDefault(); if (paused) resumeGame(); else pauseGame(); }
+  });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) pauseGame(); });
+
+  startBtn.addEventListener("click", startGame);
+  $("bEndBtn").addEventListener("click", function () { endGame(false); });
+  $("bPlayAgainBtn").addEventListener("click", function () { summaryView.classList.remove("active"); startView.classList.remove("hidden"); syncBusy(); });
+
+  // The cloud sync calls this after it has merged cloud data into localStorage.
+  window.bitGame = { reload: function () { stats = loadStats(); refreshStartStats(); } };
+
+  refreshStartStats();
+  updateUI();
+  let saved = "tables"; try { saved = localStorage.getItem(GAME_KEY) || "tables"; } catch (e) { /* ignore */ }
+  setGame(saved === "bits" ? "bits" : "tables");
+})();
+</script>
+
 <!-- ===== Firebase cloud sync ===== -->
 <div id="syncBox" style="position:fixed;right:12px;bottom:12px;z-index:50;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:92vw;font:12px/1.2 system-ui,sans-serif;color:#b9b4e6;background:rgba(10,8,40,.9);border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:8px 10px;">
   <span id="syncStatus">Cloud: connecting…</span>
+  <button id="retryBtn" type="button" style="display:none;cursor:pointer;font:inherit;color:#fff;background:#2a2670;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:4px 8px;">Retry</button>
   <button id="googleBtn" type="button" style="display:none;cursor:pointer;font:inherit;color:#fff;background:#2a2670;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:4px 8px;">Sign in with Google</button>
   <button id="importBtn" type="button" style="cursor:pointer;font:inherit;color:#fff;background:#2a2670;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:4px 8px;">Import backup</button>
 </div>
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { initializeFirestore, getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { getAuth, signInAnonymously, onAuthStateChanged, GoogleAuthProvider,
            linkWithPopup, signInWithCredential } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
@@ -1192,7 +1748,11 @@
   };
 
   const app = initializeApp(firebaseConfig);
-  const db = getFirestore(app);
+  // Long-polling auto-detect: some networks, VPNs, proxies and ad-blockers break Firestore's default
+  // streaming connection, which shows up as "unavailable". This lets Firebase fall back automatically.
+  let db;
+  try { db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }); }
+  catch (e) { db = getFirestore(app); }
   const auth = getAuth(app);
 
   // localStorage keys used by the game
@@ -1202,12 +1762,14 @@
     bestCorrect: "timesTablesBestCorrect_12_19",
     bestTimes:   "timesTablesBestTime_12_19",
     topScores:   "timesTablesTopScores_12_19",
-    topTimes:    "timesTablesTopTimes_12_19"
+    topTimes:    "timesTablesTopTimes_12_19",
+    bitStats:    "bitAddStats_v1"          // bit addition game: one JSON blob, stored in the cloud as a string
   };
 
   const statusEl = document.getElementById("syncStatus");
   const googleBtn = document.getElementById("googleBtn");
   const importBtn = document.getElementById("importBtn");
+  const retryBtn = document.getElementById("retryBtn");
   let currentUser = null;
   let ready = false; // true once the first cloud merge has finished
 
@@ -1267,26 +1829,65 @@
     return out;
   }
 
+  // Bit addition stats: { modes:{pairs:{highScore,bestStreak,bestCorrect,topScores}, ...}, times:{key:{incorrect,ms}}, topTimes:{key:[...]} }
+  function bitParse(v) {
+    try { const o = typeof v === "string" ? JSON.parse(v) : v; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+    catch (e) { return {}; }
+  }
+  function mergeBitStats(a, b) {
+    a = bitParse(a); b = bitParse(b);
+    const out = { modes: {}, times: {}, topTimes: mergeTopTimes(a.topTimes, b.topTimes) };
+    ["pairs", "triples", "combos"].forEach(function (m) {
+      const x = (a.modes && a.modes[m]) || {}, y = (b.modes && b.modes[m]) || {};
+      out.modes[m] = {
+        highScore:   Math.max(num(x.highScore),   num(y.highScore)),
+        bestStreak:  Math.max(num(x.bestStreak),  num(y.bestStreak)),
+        bestCorrect: Math.max(num(x.bestCorrect), num(y.bestCorrect)),
+        topScores:   mergeScores(x.topScores, y.topScores)
+      };
+    });
+    const ok = function (e) { return e && Number.isFinite(e.incorrect) && Number.isFinite(e.ms) && e.ms > 0; };
+    const ta = a.times || {}, tb = b.times || {};
+    new Set([...Object.keys(ta), ...Object.keys(tb)]).forEach(function (k) {
+      const x = ok(ta[k]) ? ta[k] : null, y = ok(tb[k]) ? tb[k] : null;
+      if (!x && !y) return;
+      if (!x) out.times[k] = y;
+      else if (!y) out.times[k] = x;
+      else if (x.incorrect !== y.incorrect) out.times[k] = x.incorrect < y.incorrect ? x : y;
+      else out.times[k] = x.ms <= y.ms ? x : y;
+    });
+    return out;
+  }
+
   function readLocal() {
+    const get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
     let times = {};
-    try { times = JSON.parse(localStorage.getItem(K.bestTimes) || "{}") || {}; } catch (e) {}
+    try { times = JSON.parse(get(K.bestTimes) || "{}") || {}; } catch (e) {}
     return {
-      highScore:   num(localStorage.getItem(K.highScore)),
-      bestStreak:  num(localStorage.getItem(K.bestStreak)),
-      bestCorrect: num(localStorage.getItem(K.bestCorrect)),
+      highScore:   num(get(K.highScore)),
+      bestStreak:  num(get(K.bestStreak)),
+      bestCorrect: num(get(K.bestCorrect)),
       bestTimes:   times,
-      topScores:   scoreList(localStorage.getItem(K.topScores)),
-      topTimes:    timeMap(localStorage.getItem(K.topTimes))
+      topScores:   scoreList(get(K.topScores)),
+      topTimes:    timeMap(get(K.topTimes)),
+      bitStats:    get(K.bitStats) || ""
     };
   }
 
   function writeLocal(d) {
-    localStorage.setItem(K.highScore,   String(d.highScore));
-    localStorage.setItem(K.bestStreak,  String(d.bestStreak));
-    localStorage.setItem(K.bestCorrect, String(d.bestCorrect));
-    localStorage.setItem(K.bestTimes,   JSON.stringify(d.bestTimes));
-    localStorage.setItem(K.topScores,   JSON.stringify(scoreList(d.topScores)));
-    localStorage.setItem(K.topTimes,    JSON.stringify(timeMap(d.topTimes)));
+    try {
+      localStorage.setItem(K.highScore,   String(d.highScore));
+      localStorage.setItem(K.bestStreak,  String(d.bestStreak));
+      localStorage.setItem(K.bestCorrect, String(d.bestCorrect));
+      localStorage.setItem(K.bestTimes,   JSON.stringify(d.bestTimes));
+      localStorage.setItem(K.topScores,   JSON.stringify(scoreList(d.topScores)));
+      localStorage.setItem(K.topTimes,    JSON.stringify(timeMap(d.topTimes)));
+      localStorage.setItem(K.bitStats,    d.bitStats || "");
+    } catch (e) { console.error("Couldn't write to localStorage", e); }
+  }
+  function reloadGames() {
+    window.timesTablesGame && window.timesTablesGame.reload();
+    window.bitGame && window.bitGame.reload();
   }
 
   // Keep the best of both sides: higher numbers win; for times, fewer incorrect wins, then faster.
@@ -1298,7 +1899,8 @@
       bestCorrect: Math.max(num(a.bestCorrect), num(b.bestCorrect)),
       bestTimes:   {},
       topScores:   mergeScores(a.topScores, b.topScores),
-      topTimes:    mergeTopTimes(a.topTimes, b.topTimes)
+      topTimes:    mergeTopTimes(a.topTimes, b.topTimes),
+      bitStats:    JSON.stringify(mergeBitStats(a.bitStats, b.bitStats))
     };
     const ta = a.bestTimes || {}, tb = b.bestTimes || {};
     new Set([...Object.keys(ta), ...Object.keys(tb)]).forEach(function (range) {
@@ -1311,19 +1913,39 @@
     return out;
   }
 
+  // The last cloud problem, shown in the status box until something succeeds. (Before, a failed save was
+  // overwritten with "synced", and the real error was only in the console.)
+  let syncError = null;
+  function describe(e) {
+    const code = e && e.code ? String(e.code).replace(/^(firestore|auth)\//, "") : (e && e.message) || "error";
+    if (code === "permission-denied") return "Cloud: blocked by Firestore rules (permission-denied)";
+    if (code === "unavailable") return "Cloud: can't reach Firebase (network, VPN or ad-blocker?)";
+    if (code === "failed-precondition" || code === "not-found") return "Cloud: Firestore database isn't set up (" + code + ")";
+    if (code === "unauthenticated" || code === "operation-not-allowed" || code === "admin-restricted-operation") return "Cloud: anonymous sign-in is off in Firebase (" + code + ")";
+    return "Cloud: sync failed (" + code + ")";
+  }
+
   function refreshButtons() {
     googleBtn.style.display = currentUser && currentUser.isAnonymous ? "inline-block" : "none";
-    statusEl.textContent = !currentUser ? "Cloud: offline"
+    retryBtn.style.display = syncError ? "inline-block" : "none";
+    statusEl.textContent = syncError ? syncError
+      : !currentUser ? "Cloud: offline"
       : currentUser.isAnonymous ? "Cloud: synced (this browser only)"
       : "Cloud: synced (" + (currentUser.email || "Google") + ")";
   }
 
   async function pushToCloud() {
-    if (!currentUser || !ready) return;
+    if (!currentUser || !ready) return false;
     try {
       await setDoc(doc(db, "users", currentUser.uid),
         { ...readLocal(), updatedAt: serverTimestamp() }, { merge: true });
-    } catch (e) { console.error("Cloud save failed", e); statusEl.textContent = "Cloud: save failed"; }
+      if (syncError) { syncError = null; refreshButtons(); }
+      return true;
+    } catch (e) {
+      console.error("Cloud save failed", e);
+      syncError = describe(e); refreshButtons();
+      return false;
+    }
   }
 
   // The game calls this after every save (debounced so we don't spam Firestore).
@@ -1331,20 +1953,35 @@
   window.cloudSave = function () { clearTimeout(timer); timer = setTimeout(pushToCloud, 500); };
 
   async function syncDown(user) {
-    ready = false;
+    ready = false; syncError = null;
+    statusEl.textContent = "Cloud: syncing\u2026"; retryBtn.style.display = "none";
+    let remote = {};
     try {
       const snap = await getDoc(doc(db, "users", user.uid));
-      const merged = merge(readLocal(), snap.exists() ? snap.data() : {});
-      writeLocal(merged);
-      window.timesTablesGame && window.timesTablesGame.reload();
-      ready = true;
-      await pushToCloud();
+      remote = snap.exists() ? snap.data() : {};
     } catch (e) {
-      console.error("Cloud sync failed", e);
-      statusEl.textContent = "Cloud: sync failed (see console)";
+      console.error("Cloud read failed", e);
+      syncError = describe(e); refreshButtons();
       return;
     }
+    try {
+      writeLocal(merge(readLocal(), remote));
+      reloadGames();
+    } catch (e) {
+      console.error("Applying cloud data failed", e);
+      syncError = "Cloud: couldn't apply saved data (" + ((e && e.message) || "error") + ")"; refreshButtons();
+      return;
+    }
+    ready = true;
+    await pushToCloud();
     refreshButtons();
+  }
+
+  function signInAnon() {
+    return signInAnonymously(auth).catch(function (e) {
+      console.error("Anonymous sign-in failed", e);
+      syncError = describe(e); refreshButtons();
+    });
   }
 
   // Firebase remembers a signed-in user (Google included) across page reloads and reports it here.
@@ -1357,11 +1994,13 @@
     if (user) { syncDown(user); return; }
     if (triedAnonymous) return;
     triedAnonymous = true;
-    signInAnonymously(auth).catch(function (e) {
-      console.error("Anonymous sign-in failed", e);
-      statusEl.textContent = "Cloud: sign-in failed (see console)";
-    });
+    signInAnon();
   });
+
+  retryBtn.addEventListener("click", function () {
+    if (currentUser) syncDown(currentUser); else { syncError = null; refreshButtons(); signInAnon(); }
+  });
+  window.addEventListener("online", function () { if (syncError && currentUser) syncDown(currentUser); });
 
   // Upgrade the anonymous account to Google so scores follow you across devices/browsers.
   googleBtn.addEventListener("click", async function () {
@@ -1413,10 +2052,11 @@
         bestCorrect: num(old[K.bestCorrect]),
         bestTimes:   times,
         topScores:   scoreList(old[K.topScores]),
-        topTimes:    timeMap(old[K.topTimes])
+        topTimes:    timeMap(old[K.topTimes]),
+        bitStats:    old[K.bitStats] || ""
       };
       writeLocal(merge(readLocal(), imported));
-      window.timesTablesGame && window.timesTablesGame.reload();
+      reloadGames();
       pushToCloud();
       alert("Imported! Your old scores are now saved.");
     } catch (e) {
@@ -1678,7 +2318,14 @@
     const t = ms(ts);
     return t ? new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "Saving\u2026";
   }
-  function titleOf(r) { return "Times tables " + String(r.range).replace("-", "\u2013") + " \u00B7 " + r.seconds + "s per question"; }
+  const BIT_MODES = { pairs: "Pairs", triples: "Triples", combos: "All combos" };
+  function titleOf(r) {
+    if (r.game === "bits") {
+      const p = String(r.range).split("-");   // saved as bit positions, e.g. "0-7" = 1 to 128
+      return "Bit addition \u00B7 " + (BIT_MODES[r.mode] || "") + " \u00B7 " + Math.pow(2, +p[0]) + "\u2013" + Math.pow(2, +p[1]) + " \u00B7 " + r.seconds + "s per question";
+    }
+    return "Times tables " + String(r.range).replace("-", "\u2013") + " \u00B7 " + r.seconds + "s per question";
+  }
   function formatTime(t) {
     if (!t || t <= 0) return "\u2013";
     const s = t / 1000;
@@ -1700,59 +2347,81 @@
     if (r.wrong.length !== r.incorrect) return { error: "Wrong-answer list doesn't match the incorrect count." };
     if (r.correct + r.incorrect > r.totalQuestions) return { error: "More answers than questions." };
     const wrong = [];
+    const isBits = r.game === "bits";
+    if (isBits && !BIT_MODES[r.mode]) return { error: "Bad bit-addition mode." };
     for (let i = 0; i < r.wrong.length; i++) {
       const w = r.wrong[i];
+      if (isBits) {
+        // bit addition: terms are powers of two (1..128) and the answer is their sum
+        if (!w || !Array.isArray(w.terms) || w.terms.length < 2 || w.terms.length > 8) return { error: "A wrong answer is invalid." };
+        let total = 0;
+        for (let j = 0; j < w.terms.length; j++) {
+          if (!int(w.terms[j], 1, 128) || (w.terms[j] & (w.terms[j] - 1)) !== 0) return { error: "A wrong answer is invalid." };
+          total += w.terms[j];
+        }
+        if (w.answer !== total) return { error: "A wrong answer is invalid." };
+        if (w.given !== null && !int(w.given, -1e9, 1e9)) return { error: "A wrong answer is invalid." };
+        wrong.push({ terms: w.terms.slice(), answer: w.answer, given: w.given });
+        continue;
+      }
       if (!w || !int(w.a, 1, 99) || !int(w.b, 1, 99) || w.answer !== w.a * w.b) return { error: "A wrong answer is invalid." };
       if (w.given !== null && !int(w.given, -1e9, 1e9)) return { error: "A wrong answer is invalid." };
       wrong.push({ a: w.a, b: w.b, answer: w.answer, given: w.given });
     }
-    return { value: {
+    const value = {
       range: r.range, seconds: r.seconds, completed: r.completed, score: r.score, correct: r.correct,
       incorrect: r.incorrect, totalQuestions: r.totalQuestions, timeMs: r.timeMs, wrong: wrong
-    } };
+    };
+    if (isBits) { value.game = "bits"; value.mode = r.mode; }   // times-tables reports keep exactly their old shape
+    return { value: value };
   }
 
-  /* ---------- save / don't save (summary screen) ---------- */
-  let round = null, saving = false;
+  /* ---------- save / don't save (summary screens) ----------
+     One wiring per game: the times tables summary and the bit addition summary each have their own buttons. */
+  function wireSave(eventName, box, btn, skip, msgEl) {
+    let round = null, saving = false;
 
-  function setMsg(text, kind) {
-    saveMsg.className = "save-msg" + (kind ? " " + kind : "");
-    saveMsg.textContent = text;
-  }
-
-  window.addEventListener("timestables:roundended", function (e) {
-    round = e.detail; saving = false;
-    saveBtn.disabled = false; skipBtn.disabled = false; saveBtn.textContent = "Save report";
-    setMsg("");
-    saveBox.hidden = !(round && round.correct + round.incorrect > 0);   // nothing to report if nothing was answered
-  });
-
-  saveBtn.addEventListener("click", async function () {
-    if (!round || saving) return;
-    const r = check(round);
-    if (r.error) { setMsg("Couldn't save: " + r.error, "bad"); return; }
-    if (!db || !uid) { setMsg("Still connecting to the cloud. Try again in a moment.", "bad"); return; }
-    saving = true; saveBtn.disabled = true; skipBtn.disabled = true; setMsg("Saving\u2026");
-    try {
-      // same id every time for this round, so a second click can't make a second report
-      await setDoc(doc(db, "users", uid, REPORTS.collection, round.id), Object.assign({}, r.value, { savedAt: serverTimestamp() }));
-      saveBtn.textContent = "Saved \u2713";
-      saveMsg.className = "save-msg good";
-      saveMsg.textContent = "Report saved. ";
-      const a = document.createElement("a"); a.href = "#reports"; a.textContent = "View reports";
-      saveMsg.appendChild(a);
-    } catch (err) {
-      console.error("Reports: save failed", err);
-      saving = false; saveBtn.disabled = false; skipBtn.disabled = false;
-      setMsg("The report was not saved. " + explain(err), "bad");
+    function setMsg(text, kind) {
+      msgEl.className = "save-msg" + (kind ? " " + kind : "");
+      msgEl.textContent = text;
     }
-  });
 
-  skipBtn.addEventListener("click", function () {
-    if (saving) return;
-    round = null; saveBtn.disabled = true; skipBtn.disabled = true;
-    setMsg("Report not saved.");
-  });
+    window.addEventListener(eventName, function (e) {
+      round = e.detail; saving = false;
+      btn.disabled = false; skip.disabled = false; btn.textContent = "Save report";
+      setMsg("");
+      box.hidden = !(round && round.correct + round.incorrect > 0);   // nothing to report if nothing was answered
+    });
+
+    btn.addEventListener("click", async function () {
+      if (!round || saving) return;
+      const r = check(round);
+      if (r.error) { setMsg("Couldn't save: " + r.error, "bad"); return; }
+      if (!db || !uid) { setMsg("Still connecting to the cloud. Try again in a moment.", "bad"); return; }
+      saving = true; btn.disabled = true; skip.disabled = true; setMsg("Saving\u2026");
+      try {
+        // same id every time for this round, so a second click can't make a second report
+        await setDoc(doc(db, "users", uid, REPORTS.collection, round.id), Object.assign({}, r.value, { savedAt: serverTimestamp() }));
+        btn.textContent = "Saved \u2713";
+        msgEl.className = "save-msg good";
+        msgEl.textContent = "Report saved. ";
+        const a = document.createElement("a"); a.href = "#reports"; a.textContent = "View reports";
+        msgEl.appendChild(a);
+      } catch (err) {
+        console.error("Reports: save failed", err);
+        saving = false; btn.disabled = false; skip.disabled = false;
+        setMsg("The report was not saved. " + explain(err), "bad");
+      }
+    });
+
+    skip.addEventListener("click", function () {
+      if (saving) return;
+      round = null; btn.disabled = true; skip.disabled = true;
+      setMsg("Report not saved.");
+    });
+  }
+  wireSave("timestables:roundended", saveBox, saveBtn, skipBtn, saveMsg);
+  wireSave("bitgame:roundended", $("bSaveBox"), $("bSaveReportBtn"), $("bSkipReportBtn"), $("bSaveMsg"));
 
   /* ---------- list ---------- */
   function renderList() {
