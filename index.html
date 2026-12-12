@@ -572,7 +572,7 @@
         <button type="button" data-game="bits" aria-pressed="true">Bit addition</button>
       </div>
       <h1>Bit addition,<br><span class="range">every combo</span></h1>
-      <p class="lede">Add the place values of a byte: 1, 2, 4, 8, 16, 32, 64, 128. Random questions, no repeats until every combination has come up.</p>
+      <p class="lede">Add the place values of a byte: 1, 2, 4, 8, 16, 32, 64, 128. Random questions, larger bit first, no repeats until every combination has come up.</p>
 
       <div class="stat-row tight">
         <div class="stat-box"><div class="stat-label">High score</div><div class="stat-value" id="bHighScore">0</div></div>
@@ -1346,9 +1346,9 @@
 
 <!-- ===== Bit addition game =====
      Questions are sums of bit place values (1, 2, 4 ... 128) inside the chosen range.
-       Pairs      every ordered pair, doubles included (e.g. 64 + 16, 8 + 8)      -> n x n questions
-       Triples    every set of 3 different bits                                    -> C(n,3) questions
-       All combos every set of 2 or more different bits                            -> 2^n - n - 1 questions
+       Pairs      each bit + every smaller bit, larger first (128 + 64 ... 2 + 1)   -> C(n,2) questions
+       Triples    every set of 3 different bits, written high to low                -> C(n,3) questions
+       All combos every set of 2 or more different bits, written high to low        -> 2^n - n - 1 questions
      Stats are kept per combination type; best times per type + range.
      Storage: localStorage "bitAddStats_v1" (one JSON blob), synced to the cloud as the field "bitStats". -->
 <script>
@@ -1449,21 +1449,23 @@
   }
   function sum(terms) { return terms.reduce(function (a, b) { return a + b; }, 0); }
   function countFor(mode, n) {
-    if (mode === "pairs") return n * n;
+    if (mode === "pairs") return n >= 2 ? (n * (n - 1)) / 2 : 0;
     if (mode === "triples") return n >= 3 ? (n * (n - 1) * (n - 2)) / 6 : 0;
-    return Math.pow(2, n) - n - 1;
+    return n >= 2 ? Math.pow(2, n) - n - 1 : 0;
   }
   function buildQueue(mode, lo, hi) {
     const bits = BITS.slice(lo, hi + 1), n = bits.length, list = [];
+    // Every question is written larger bit first (128 + 64, not 64 + 128), the way it is done on paper.
+    // Pairs: each bit with every SMALLER bit. The question ORDER is random; the terms inside one question are not.
     if (mode === "pairs") {
-      bits.forEach(function (x) { bits.forEach(function (y) { list.push([x, y]); }); });
+      for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) list.push([bits[i], bits[j]]);
     } else if (mode === "triples") {
-      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) list.push(shuffle([bits[i], bits[j], bits[k]]));
+      for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) for (let k = 0; k < j; k++) list.push([bits[i], bits[j], bits[k]]);
     } else {
       for (let m = 1; m < (1 << n); m++) {
         const t = [];
-        for (let i = 0; i < n; i++) if (m & (1 << i)) t.push(bits[i]);
-        if (t.length >= 2) list.push(shuffle(t));
+        for (let i = n - 1; i >= 0; i--) if (m & (1 << i)) t.push(bits[i]);   // high to low
+        if (t.length >= 2) list.push(t);
       }
     }
     return shuffle(list);
@@ -1513,7 +1515,7 @@
     const total = countFor(mode, r.n);
     if (total === 0) {
       $("bQuestionCount").innerHTML = "<b>0</b> questions in this round";
-      startNote.textContent = "Triples need at least 3 bits. Widen the range.";
+      startNote.textContent = (mode === "triples" ? "Triples need at least 3 bits" : "This needs at least 2 bits") + ". Widen the range.";
       startBtn.disabled = true;
     } else {
       $("bQuestionCount").innerHTML = "<b>" + total + "</b> question" + (total === 1 ? "" : "s") + " in this round";
@@ -1581,7 +1583,7 @@
     if (!queue.length) return;
     queueIndex = 0;
     score = 0; correctCount = 0; incorrectCount = 0; streak = 0; sessionBestStreak = 0; totalAnswerMs = 0; wrong = [];
-    activeKey = mode + "|" + r.lo + "-" + r.hi;
+    activeKey = (mode === "pairs" ? "pairs2" : mode) + "|" + r.lo + "-" + r.hi;   // pairs2: the larger-first set; old 64-question times are kept apart
     paused = false; pauseOverlay.classList.remove("show");
     $("bScore").textContent = "0";
     $("bLiveHigh").textContent = stats.modes[mode].highScore;
